@@ -113,9 +113,9 @@ def parse_HTML(node, html, baseframe, tipframe):
         # Look for the URDF joint to the parent frame.
         joints = [j for j in robot.joints if j.child == frame]
         if len(joints) == 0:
-            error(node, f"Unable find joint connecting to '{frame}'")
+            error(node, f"Unable to find joint connecting to '{frame}'")
         elif len(joints) != 1:
-            error(node, f"Unable find unique joint connecting to '{frame}'")
+            error(node, f"Unable to find unique joint connecting to '{frame}'")
         joint = joints[0]
 
         # Find the parent frame.

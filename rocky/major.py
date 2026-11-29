@@ -30,7 +30,10 @@ from utils.TransformHelpers     import *
 from utils.TrajectoryUtils      import *
 
 # Grab the general fkin from HW5 P6.
-from hw5code.KinematicChain     import KinematicChain
+from rocky.KinematicChain     import KinematicChain
+
+
+
 
 
 #
@@ -56,39 +59,39 @@ class TrajectoryNode(Node):
         # INITIALIZE YOUR TRAJECTORY DATA!
 
         # Define the list of joint names MATCHING THE JOINT NAMES IN THE URDF!
-        self.jointnames = ['back_bkx', 'back_bky', 'back_bkz',
-                   'l_arm_elx', 'l_arm_ely', 'l_arm_shx', 'l_arm_shz', 'l_arm_wrx', 'l_arm_wry', 'l_arm_wry2',
-                   'l_leg_akx', 'l_leg_aky', 'l_leg_hpx', 'l_leg_hpy', 'l_leg_hpz', 'l_leg_kny',
-                   'neck_ry',
-                   'r_arm_elx', 'r_arm_ely', 'r_arm_shx', 'r_arm_shz', 'r_arm_wrx', 'r_arm_wry', 'r_arm_wry2',
-                   'r_leg_akx', 'r_leg_aky', 'r_leg_hpx', 'r_leg_hpy', 'r_leg_hpz', 'r_leg_kny']
+        self.atlasnames = ['l_leg_hpz', 'l_leg_hpx', 'l_leg_hpy',
+                            'l_leg_kny',
+                            'l_leg_aky', 'l_leg_akx',
 
+                            'r_leg_hpz','r_leg_hpx', 'r_leg_hpy', 
+                            'r_leg_kny',
+                            'r_leg_aky', 'r_leg_akx',
+                            
+                            'back_bkz', 'back_bky', 'back_bkx',
+                            'neck_ry',
+
+                            'l_arm_shz', 'l_arm_shx', 
+                            'l_arm_ely', 'l_arm_elx',
+                            'l_arm_wry', 'l_arm_wrx', 'l_arm_wry2',
+
+                            'r_arm_shz', 'r_arm_shx', 
+                            'r_arm_ely', 'r_arm_elx',
+                            'r_arm_wry', 'r_arm_wrx', 'r_arm_wry2']
+        
         # Set up the kinematic chain object.
-        self.chain = KinematicChain(self, 'world', 'tip', self.jointnames)
+        self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', self.atlasnames[6:12])
+        self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', self.atlasnames[0:6])
+        self.lhand = KinematicChain(self, 'pelvis', 'l_hand', self.atlasnames[12:15] + self.atlasnames[16:23])
+        self.rhand = KinematicChain(self, 'pelvis', 'r_hand', self.atlasnames[12:15] + self.atlasnames[23:30])
+
+        self.lam = 20
 
         # Define the matching initial joint/task positions.
-        self.q0 = np.radians(np.array([0, 90, -90, 0, 0, 0]))
-        #self.p0 = np.array([0.0, 0.55, 1.0])
-        #self.R0 = Reye()
-        (self.p0, self.R0, Jv, Wv) = self.chain.fkin(self.q0)
-
-        # Define the other points.
-        self.pleft  = np.array([0.3, 0.5, 0.15])
-        self.pright = np.array([-0.3, 0.5, 0.15])
-        self.pinteright = np.array([-0.3, 0.5, 0.50])
-        self.pinterleft = np.array([0.3, 0.5, 0.50])
-
-        self.qc = self.q0
-        self.Jac = np.vstack((Jv, Wv))
-        self.e = np.zeros(6)
-        self.lam = 20
-        """
-        self.pd = pzero()
-        self.Rd = Reye()
-        self.vd = vzero()
-        self.wd = vzero()
-        """
-        self.firsttime = True
+        self.qfull = np.zeros(30)
+        self.qdotfull = np.zeros(30)
+        self.qlfoot = [np.zeros(6), 0, 6]
+        self.qdotlfoot = [np.zeros(6), 0, 6]
+        self.elfoot = np.zeros(6)
 
 
         ##############################################################
@@ -121,116 +124,26 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-
-    # Update - send a new joint command every time step.
-    def update(self):
-        # Increment time.  We do so explicitly to avoid system jitter.
-        self.t   = self.t   + self.dt
-        self.now = self.now + rclpy.time.Duration(seconds=self.dt)
-
-        ##############################################################
-        # COMPUTE THE TRAJECTORY AT THIS TIME INSTANCE.
-
-        if self.t < 3.0:
-            # Approach movement:
-            (s0, s0dot) = goto(self.t, 3.0, 0.0, 1.0)
-
-            pd = self.p0 + (self.pright - self.p0) * s0
-            vd =           (self.pright - self.p0) * s0dot
-
-            Rd = Reye()
-            wd = vzero()
-
-
-        elif self.t < 4.5:
-            (s1, s1dot) = goto(self.t - 3.0, 1.5, 0.0, 1.0)
-
-            pd = self.pright + (self.pinteright - self.pright) * s1
-            vd =               (self.pinteright - self.pright) * s1dot
-
-            Rd = Roty(-math.pi/2 * s1)
-            wd = ny() * (-math.pi/2 * s1dot)
-
-        elif self.t < 6.5:
-            (s1, s1dot) = goto(self.t - 4.5, 2.0, 1.0, 2.0)
-
-            pd = self.pinteright + (self.pinterleft - self.pinteright) * (s1-1)
-            vd =           (self.pinterleft - self.pinteright) * (s1dot)
-
-            Rd = Roty(-math.pi/2) @ Rotz(math.pi/2 * (s1-1))
-            wd = nz() * (math.pi/2 * s1dot)
-
-        elif self.t < 8.0:
-            (s1, s1dot) = goto(self.t - 6.5, 1.5, 2.0, 3.0)
-
-            pd = self.pinterleft + (self.pleft - self.pinterleft) * (s1-2)
-            vd =                   (self.pleft - self.pinterleft) * (s1dot)
-
-            Rd = Roty(-math.pi/2) @ Rotz(math.pi/2)
-            wd = vzero()
-
-        elif self.t < 9.5:
-            (s1, s1dot) = goto(self.t - 8.0, 1.5, 3.0, 4.0)
-
-            pd = self.pleft + (self.pinterleft - self.pleft) * (s1-3)
-            vd =              (self.pinterleft - self.pleft) * (s1dot)
-
-            Rd = Roty(-math.pi/2) @ Rotz(math.pi/2) @ Rotz(-math.pi/2 * (s1-3))
-            wd = nz() * (-math.pi/2 * s1dot)
-
-        elif self.t < 11.5:
-            (s1, s1dot) = goto(self.t - 9.5, 2.0, 4.0, 5.0)
-
-            pd = self.pinterleft + (self.pinteright - self.pinterleft) * (s1-4)
-            vd =                   (self.pinteright - self.pinterleft) * (s1dot)
-
-            Rd = Roty(-math.pi/2) @ Roty(math.pi/2 * (s1-4))
-            wd = ny() * (math.pi/2 * s1dot)
-
-        elif self.t < 13:
-            (s1, s1dot) = goto(self.t - 11.5, 1.5, 5.0, 6.0)
-
-
-            pd = self.pinteright + (self.pright - self.pinteright) * (s1-5)
-            vd =                   (self.pright - self.pinteright) * (s1dot)
-
-            Rd = Reye()
-            wd = vzero()
-
-        else:
-            self.t = fmod(self.t, 13) + 3
-
-            pd = self.pright
-            vd = vzero()
-
-            Rd = Reye()
-            wd = vzero()
-
-
-
-
-        #######IKIN HANDLING UNIT################
-
-        qclast = self.qc
-        elast = self.e
+    def ikin_handler(self, qclast, elast, pd, vd, Rd, wd, chain):
 
         #6 vectors
-        xddot6 = np.concatenate((vd, wd))
+        xddot = np.concatenate((vd, wd))
+
         #Calculate reference velocity
+        xrdot = xddot + self.lam * elast
 
-        xrdot6 = xddot6 + self.lam * elast
-
+        (_,_,Jv, Jw) = chain.fkin(qclast)
+        Jac = np.vstack((Jv, Jw))
         #Calculate the jacobian at the last value of qc
         #Calculate the new value fo qcdot w/ Jacobian
-        pinv = np.linalg.pinv(self.Jac)
-        qcdot = pinv @ xrdot6
+        qcdot = np.linalg.pinv(Jac) @ xrdot
 
         #Numerically Integrate
         qc = qclast + (self.dt * qcdot)
 
         #Calculate the new position and thus error (in both translation and rotational)
 
-        (pc, Rc, Jv, Wv) = self.chain.fkin(qc)
+        (pc, Rc, Jv, Wv) = chain.fkin(qc)
         self.Jac = np.vstack((Jv, Wv))
         ev = ep(pd,pc)
         er = eR(Rd,Rc)
@@ -239,6 +152,38 @@ class TrajectoryNode(Node):
         
         self.e = newe
         self.qc = qc
+        return qc, qcdot
+
+    # Update - send a new joint command every time step.
+    def update(self):
+        # Increment time.  We do so explicitly to avoid system jitter.
+        self.t   = self.t   + self.dt
+        self.now = self.now + rclpy.time.Duration(seconds=self.dt)
+
+
+        pd = np.array([0, 0, -0.5*(sin(self.t))**2 - 0.25])
+        vd = np.array([0, 0, -0.5*(cos(self.t))**2])
+
+        Rd = Reye()
+        wd = vzero()
+
+
+        #######IKIN HANDLING UNIT################
+        
+
+        (self.qlfoot[0], self.qdotlfoot[0]) = self.ikin_handler(self.qlfoot[0], self.elfoot, pd, vd, Rd, wd, self.lfoot)
+
+        ###PRIMARY#############
+        self.qfull[self.qlfoot[1]:self.qlfoot[2]] = self.qlfoot[0]
+        self.qdotfull[self.qdotlfoot[1]:self.qdotlfoot[2]] = self.qdotlfoot[0]
+        qc = self.qfull
+        qcdot = self.qdotfull
+        
+
+        #################PRIMARY#########################
+
+        #################SECONDARY#######################
+
 
 
         ##############################################################
@@ -249,19 +194,19 @@ class TrajectoryNode(Node):
         header=Header(stamp=self.now.to_msg(), frame_id='world')
         self.pubjoint.publish(JointState(
             header=header,
-            name=self.jointnames,
+            name=self.atlasnames,
             position=qc.tolist(),
             velocity=qcdot.tolist()))
-        self.pubpose.publish(PoseStamped(
-            header=header,
-            pose=Pose_from_Rp(Rd,pd)))
-        self.pubtwist.publish(TwistStamped(
-            header=header,
-            twist=Twist_from_vw(vd,wd)))
-        self.tfbroad.sendTransform(TransformStamped(
-            header=header,
-            child_frame_id='desired',
-            transform=Transform_from_Rp(Rd,pd)))
+#        self.pubpose.publish(PoseStamped(
+#            header=header,
+#            pose=Pose_from_Rp(Rd,pd)))
+#        self.pubtwist.publish(TwistStamped(
+#            header=header,
+#            twist=Twist_from_vw(vd,wd)))
+#        self.tfbroad.sendTransform(TransformStamped(
+#            header=header,
+#            child_frame_id='desired',
+#            transform=Transform_from_Rp(Rd,pd)))
 
 
 #
