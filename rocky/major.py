@@ -138,7 +138,6 @@ class TrajectoryNode(Node):
         self.destroy_node()
 
     def ikin_handler(self, pd, Rd, xddot):        
-        print("iran")
         #Calculate reference velocity
         xrdot = xddot + self.lam * self.e
 
