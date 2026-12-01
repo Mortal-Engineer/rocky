@@ -1,4 +1,4 @@
-'''hw6p4sol.py
+'''rocky.py
 
    This is a skeleton for HW6 Problem 4.  PLEASE EDIT (SEARCH FOR FIXME)!
 
@@ -77,21 +77,33 @@ class TrajectoryNode(Node):
                             'r_arm_shz', 'r_arm_shx', 
                             'r_arm_ely', 'r_arm_elx',
                             'r_arm_wry', 'r_arm_wrx', 'r_arm_wry2']
-        
+
+        self.lfootindex = list(range(0, 6))
+        self.rfootindex = list(range(6, 12))
+        self.lhandindex = list(range(12, 15)) + list(range(16, 23))
+        self.rhandindex = list(range(12, 15)) + list(range(23, 30))
+        self.pindexv = list(range(30, 33))
+        self.pindexw = list(range(33, 36))
+
         # Set up the kinematic chain object.
         self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', self.atlasnames[6:12])
         self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', self.atlasnames[0:6])
         self.lhand = KinematicChain(self, 'pelvis', 'l_hand', self.atlasnames[12:15] + self.atlasnames[16:23])
         self.rhand = KinematicChain(self, 'pelvis', 'r_hand', self.atlasnames[12:15] + self.atlasnames[23:30])
 
+        self.NLleg = 6
+        self.NRleg = 6
+        self.NTorso = 4
+        self.NLarm = 7
+        self.NRarm = 7
+        self.Npelvis = 6
+
+        self.qc = np.zeros(36)
+        
         self.lam = 20
 
         # Define the matching initial joint/task positions.
-        self.qfull = np.zeros(30)
-        self.qdotfull = np.zeros(30)
-        self.qlfoot = [np.zeros(6), 0, 6]
-        self.qdotlfoot = [np.zeros(6), 0, 6]
-        self.elfoot = np.zeros(6)
+        self.Jblank = np.zeros(3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm + self.Npelvis)
 
 
         ##############################################################
@@ -154,38 +166,64 @@ class TrajectoryNode(Node):
         self.qc = qc
         return qc, qcdot
 
+    def skew(self, omega):
+        skew = np.array([[0, -omega[2], omega[1]],[omega[2], 0 -omega[0]], [-omega[1], omega[0], 0]])
+        return skew
+
+    def calc_chains(self):
+        (p_lf, R_lf, Jv_lf, Jw_lf) = self.lfoot.fkin(self.qc[self.lfootindex])
+        (p_rf, R_rf, Jv_rf, Jw_rf) = self.rfoot.fkin(self.qc[self.rfootindex])
+        (p_lh, R_lh, Jv_lh, Jw_lh) = self.lhand.fkin(self.qc[self.lhandindex])
+        (p_rh, R_rh, Jv_rh, Jw_rh) = self.rhand.fkin(self.qc[self.rhandindex])
+
+        Jv_full_lf = self.Jblank.copy() ; Jv_full_lf[:, self.lfootindex] = Jv_lf
+        Jw_full_lf = self.Jblank.copy() ; Jw_full_lf[:, self.lfootindex] = Jw_lf
+        Jv_full_rf = self.Jblank.copy() ; Jv_full_rf[:, self.rfootindex] = Jv_rf
+        Jw_full_rf = self.Jblank.copy() ; Jw_full_rf[:, self.rfootindex] = Jw_rf
+        Jv_full_lh = self.Jblank.copy() ; Jv_full_lh[:, self.lhandindex] = Jv_lh
+        Jw_full_lh = self.Jblank.copy() ; Jw_full_lh[:, self.lhandindex] = Jw_lh
+        Jv_full_rh = self.Jblank.copy() ; Jv_full_rh[:, self.rhandindex] = Jv_rh
+        Jw_full_rh = self.Jblank.copy() ; Jw_full_rh[:, self.rhandindex] = Jw_rh
+        Jv_full_p  = self.Jblank.copy() ;  Jv_full_p[:, self.pindexv   ] = Reye()
+        Jw_full_p  = self.Jblank.copy() ;  Jw_full_p[:, self.pindexw   ] = Reye()
+        pt_rf = R_lf.T @ (p_rf - p_lf) 
+        pt_lh = R_lf.T @ (p_lh - p_lf)
+        pt_rh = R_lf.T @ (p_rh - p_lf)
+
+        Rt_rf = R_lf.T @ R_rf
+        Rt_lh = R_lf.T @ R_lh
+        Rt_rh = R_lf.T @ R_rh
+
+        Jvt_full_rf = R_lf.T @ (Jv_full_rf - Jv_full_lf + self.skew(p_rf - p_lf) @ Jw_full_lf)
+        Jvt_full_lh = R_lf.T @ (Jv_full_lh - Jv_full_lf + self.skew(p_lh - p_lf) @ Jw_full_lf)
+        Jvt_full_rh = R_lf.T @ (Jv_full_rh - Jv_full_lf + self.skew(p_rh - p_lf) @ Jw_full_lf)
+
+        Jwt_full_rf = R_lf.T @ (Jw_full_rf - Jw_full_lf)
+        Jwt_full_lh = R_lf.T @ (Jw_full_lh - Jw_full_lf)
+        Jwt_full_rh = R_lf.T @ (Jw_full_rh - Jw_full_lf)
+
+        fulljac = np.vstack(Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jv_full_p, Jw_full_p)
+        cur_t = [[pt_rf, Rt_rf],[pt_lh, Rt_lh],[pt_rh, Rt_rh]]
+
+        return fulljac, cur_t
+
+        
+
+    
     # Update - send a new joint command every time step.
     def update(self):
         # Increment time.  We do so explicitly to avoid system jitter.
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-
-        pd = np.array([0, 0, -0.5*(sin(self.t))**2 - 0.25])
-        vd = np.array([0, 0, -0.5*(cos(self.t))**2])
-
-        Rd = Reye()
-        wd = vzero()
+        (fulljac, cur_t) = self.calc_chains()
 
 
-        #######IKIN HANDLING UNIT################
-        
+
+
 
         (self.qlfoot[0], self.qdotlfoot[0]) = self.ikin_handler(self.qlfoot[0], self.elfoot, pd, vd, Rd, wd, self.lfoot)
-
-        ###PRIMARY#############
-        self.qfull[self.qlfoot[1]:self.qlfoot[2]] = self.qlfoot[0]
-        self.qdotfull[self.qdotlfoot[1]:self.qdotlfoot[2]] = self.qdotlfoot[0]
-        qc = self.qfull
-        qcdot = self.qdotfull
         
-
-        #################PRIMARY#########################
-
-        #################SECONDARY#######################
-
-
-
         ##############################################################
         # Finish by publishing the data (joint and task commands).
         #  qc and qcdot = Joint Commands  as  /joint_states  to view/plot
