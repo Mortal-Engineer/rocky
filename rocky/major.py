@@ -99,6 +99,7 @@ class TrajectoryNode(Node):
         self.Npelvis = 6
 
         self.qc = np.zeros(36)
+        self.e = np.zeros(24)
         
         self.lam = 20
 
@@ -136,33 +137,31 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-    def ikin_handler(self, qclast, elast):
-
-        #6 vectors
-        xddot = np.concatenate((vd, wd))
-
+    def ikin_handler(self, pd, Rd, xddot):        
+        print("iran")
         #Calculate reference velocity
-        xrdot = xddot + self.lam * elast
+        xrdot = xddot + self.lam * self.e
 
-        (_,_,Jv, Jw) = chain.fkin(qclast)
+        (full_jac, pos_cur, rot_cur) = self.calc_chains()
         #Calculate the jacobian at the last value of qc
         #Calculate the new value fo qcdot w/ Jacobian
-        qcdot = np.linalg.pinv(Jac) @ xrdot
+        qcdot = np.linalg.pinv(full_jac) @ xrdot
 
         #Numerically Integrate
-        qc = qclast + (self.dt * qcdot)
+        self.qc = self.qc + (self.dt * qcdot)
 
         #Calculate the new position and thus error (in both translation and rotational)
+        ev_rh = ep(pos_cur[:3], pd[:3])
+        ew_rh = eR(rot_cur[:3], Rd[:3])
+        ev_lf = ep(pos_cur[3:6], pd[3:6])
+        ew_lf = eR(rot_cur[3:6], Rd[3:6])
+        ev_rf = ep(pos_cur[6:9], pd[6:9])
+        ew_rf = eR(rot_cur[6:9], Rd[6:9])
+        ev_p  = np.zeros(3)
+        ew_p  = np.zeros(3)
 
-        (pc, Rc, Jv, Wv) = chain.fkin(qc)
-        self.Jac = np.vstack((Jv, Wv))
-        ev = ep(pd,pc)
-        er = eR(Rd,Rc)
-
-        newe = np.concatenate((ev, er))
-        
-        self.e = newe
-        self.qc = qc
+        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf, ev_p, ew_p))
+        qc = self.qc
         return qc, qcdot
 
     def skew(self, omega):
@@ -204,12 +203,10 @@ class TrajectoryNode(Node):
         Jwt_full_rh = R_lf.T @ (Jw_full_rh - Jw_full_lf)
 
         fulljac = np.vstack((Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jv_full_p, Jw_full_p))
-        cur_t = [[pt_rf, Rt_rf],[pt_lh, Rt_lh],[pt_rh, Rt_rh]]
+        pos_cur = np.concatenate((pt_rf, pt_lh, pt_rh))
+        rot_cur = np.vstack((Rt_rf, Rt_lh, Rt_rh))
 
-        return fulljac, cur_t
-
-        
-
+        return fulljac, pos_cur, rot_cur
     
     # Update - send a new joint command every time step.
     def update(self):
@@ -217,10 +214,21 @@ class TrajectoryNode(Node):
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        (fulljac, cur_t) = self.calc_chains()
-        
+        (_, pos_cur, rot_cur) = self.calc_chains()
 
-        (self.qlfoot[0], self.qdotlfoot[0]) = self.ikin_handler(self.qlfoot[0], self.elfoot, pd, vd, Rd, wd, self.lfoot)
+        pd = np.concatenate((pos_cur, np.zeros(3)))
+        vd = np.zeros(12)
+
+        Rd = np.vstack((rot_cur, np.eye(3)))
+        wd = np.zeros(12)
+
+        xddot = np.concatenate((vd, wd))
+
+
+        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot)
+
+        qc= qct[0:30]
+        qcdot = qcdott[0:30]
         
         ##############################################################
         # Finish by publishing the data (joint and task commands).
