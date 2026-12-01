@@ -103,7 +103,7 @@ class TrajectoryNode(Node):
         self.lam = 20
 
         # Define the matching initial joint/task positions.
-        self.Jblank = np.zeros(3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm + self.Npelvis)
+        self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm + self.Npelvis))
 
 
         ##############################################################
@@ -136,7 +136,7 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-    def ikin_handler(self, qclast, elast, pd, vd, Rd, wd, chain):
+    def ikin_handler(self, qclast, elast):
 
         #6 vectors
         xddot = np.concatenate((vd, wd))
@@ -145,7 +145,6 @@ class TrajectoryNode(Node):
         xrdot = xddot + self.lam * elast
 
         (_,_,Jv, Jw) = chain.fkin(qclast)
-        Jac = np.vstack((Jv, Jw))
         #Calculate the jacobian at the last value of qc
         #Calculate the new value fo qcdot w/ Jacobian
         qcdot = np.linalg.pinv(Jac) @ xrdot
@@ -167,7 +166,9 @@ class TrajectoryNode(Node):
         return qc, qcdot
 
     def skew(self, omega):
-        skew = np.array([[0, -omega[2], omega[1]],[omega[2], 0 -omega[0]], [-omega[1], omega[0], 0]])
+        skew = np.array([[0, -omega[2], omega[1]],
+                         [omega[2], 0, -omega[0]],
+                         [-omega[1], omega[0], 0]])
         return skew
 
     def calc_chains(self):
@@ -202,7 +203,7 @@ class TrajectoryNode(Node):
         Jwt_full_lh = R_lf.T @ (Jw_full_lh - Jw_full_lf)
         Jwt_full_rh = R_lf.T @ (Jw_full_rh - Jw_full_lf)
 
-        fulljac = np.vstack(Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jv_full_p, Jw_full_p)
+        fulljac = np.vstack((Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jv_full_p, Jw_full_p))
         cur_t = [[pt_rf, Rt_rf],[pt_lh, Rt_lh],[pt_rh, Rt_rh]]
 
         return fulljac, cur_t
@@ -217,10 +218,7 @@ class TrajectoryNode(Node):
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
         (fulljac, cur_t) = self.calc_chains()
-
-
-
-
+        
 
         (self.qlfoot[0], self.qdotlfoot[0]) = self.ikin_handler(self.qlfoot[0], self.elfoot, pd, vd, Rd, wd, self.lfoot)
         
