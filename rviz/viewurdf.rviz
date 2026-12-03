@@ -256,7 +256,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
-    Fixed Frame: l_foot
+    Fixed Frame: world
     Frame Rate: 10
   Name: root
   Tools:
