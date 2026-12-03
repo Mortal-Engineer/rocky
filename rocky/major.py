@@ -83,10 +83,10 @@ class TrajectoryNode(Node):
         self.rhandindex = list(range(12, 15)) + list(range(23, 30))
  
         # Set up the kinematic chain object.
-        self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', self.atlasnames[self.rfootindex])
-        self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', self.atlasnames[self.lfootindex])
-        self.lhand = KinematicChain(self, 'pelvis', 'l_hand', self.atlasnames[self.lhandindex])
-        self.rhand = KinematicChain(self, 'pelvis', 'r_hand', self.atlasnames[self.rhandindex])
+        self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', np.array(self.atlasnames)[self.rfootindex])
+        self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', np.array(self.atlasnames)[self.lfootindex])
+        self.lhand = KinematicChain(self, 'pelvis', 'l_hand', np.array(self.atlasnames)[self.lhandindex])
+        self.rhand = KinematicChain(self, 'pelvis', 'r_hand', np.array(self.atlasnames)[self.rhandindex])
 
         joints = {j.name: j for j in Robot.from_xml_string(read_HTML(self)).joints}
         self.qmin = np.array([joints[name].limit.lower for name in self.atlasnames])
