@@ -30,7 +30,8 @@ from utils.TransformHelpers     import *
 from utils.TrajectoryUtils      import *
 
 # Grab the general fkin from HW5 P6.
-from rocky.KinematicChain     import KinematicChain
+from rocky.KinematicChain     import KinematicChain, read_HTML
+from urdf_parser_py.urdf      import Robot
 
 
 
@@ -80,14 +81,16 @@ class TrajectoryNode(Node):
         self.rfootindex = list(range(6, 12))
         self.lhandindex = list(range(12, 15)) + list(range(16, 23))
         self.rhandindex = list(range(12, 15)) + list(range(23, 30))
-        self.nindex = list(range(12, 16))
  
         # Set up the kinematic chain object.
-        self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', self.atlasnames[6:12])
-        self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', self.atlasnames[0:6])
-        self.lhand = KinematicChain(self, 'pelvis', 'l_hand', self.atlasnames[12:15] + self.atlasnames[16:23])
-        self.rhand = KinematicChain(self, 'pelvis', 'r_hand', self.atlasnames[12:15] + self.atlasnames[23:30])
-        self.neck  = KinematicChain(self, 'pelvis', 'head',   self.atlasnames[12:16])
+        self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', self.atlasnames[self.rfootindex])
+        self.lfoot = KinematicChain(self, 'pelvis', 'l_foot', self.atlasnames[self.lfootindex])
+        self.lhand = KinematicChain(self, 'pelvis', 'l_hand', self.atlasnames[self.lhandindex])
+        self.rhand = KinematicChain(self, 'pelvis', 'r_hand', self.atlasnames[self.rhandindex])
+
+        joints = {j.name: j for j in Robot.from_xml_string(read_HTML(self)).joints}
+        self.qmin = np.array([joints[name].limit.lower for name in self.atlasnames])
+        self.qmax = np.array([joints[name].limit.upper for name in self.atlasnames])
 
         self.NLleg = 6
         self.NRleg = 6
@@ -96,31 +99,27 @@ class TrajectoryNode(Node):
         self.NRarm = 7
 
         self.qc = np.zeros(30)
-        self.qc[19] = pi/4
-        self.qc[26] = -pi/4
 
-        self.qsteady = np.array([
-            0,0,0,pi/4,0,0,
-            0,0,0,pi/4,0,0,
-            0,0,0,0,
-            0,0,0,0,0,0,0,
-            0,0,0,0,0,0,0
-        ])
+        # start at non singular position
+        self.qc[[3, 9]] = 0.3
+        self.qc[[2, 8, 4, 10]] = -0.15
+        self.qc[[19, 26]] = [0.3, -0.3]
 
-        self.e = np.zeros(24)
+        self.qsteady = self.qc.copy()
+
+        self.e = np.zeros(30)
         
         self.lam = 20
         self.lam2 = 10
-        self.gamma = .05
 
         # Define the matching initial joint/task positions.
         self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm))
 
-        self.handz = 0
-        self.handzdot = 0
+        self.ppw = pzero()
+        self.Rpw = Reye()
 
-
-        _, self.P0, self.R0 = self.calc_chains()
+        self.P0, self.R0, _ = self.fkin()
+        self.pp0, self.Rp0 = self.ppw.copy(), self.Rpw.copy()
         ##############################################################
         # Setup the logistics of the node:
         # Add publishers to send the joint and task commands.  Also
@@ -151,35 +150,51 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-    def ikin_handler(self, pd, Rd, xddot):        
-        (full_jac, pos_cur, rot_cur) = self.calc_chains()
+    def ikin_handler(self, pd, Rd, xddot, ppd, Rpd):        
+        (pos_cur, rot_cur, full_jac) = self.fkin()
 
-        ev_rh = ep(pd[:3], pos_cur[:3])
-        ew_rh = eR(Rd[:3], rot_cur[:3])
-        ev_lf = ep(pd[3:6], pos_cur[3:6])
-        ew_lf = eR(Rd[3:6], rot_cur[3:6])
-        ev_rf = ep(pd[6:9], pos_cur[6:9])
-        ew_rf = eR(Rd[6:9], rot_cur[6:9])
-        ev_ne = ep(pd[9:12], pos_cur[9:12])
-        ew_ne = eR(Rd[9:12], rot_cur[9:12])
+        J_pelvis = np.hstack((np.eye(6), np.zeros((6, 30))))
+        full_jac = np.vstack((full_jac, J_pelvis))
 
-        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf, ev_ne, ew_ne))
+        ev_lf = ep(pd[0:3],  pos_cur[0:3])
+        ew_lf = eR(Rd[0:3],  rot_cur[0:3])
+        ev_rf = ep(pd[3:6],  pos_cur[3:6])
+        ew_rf = eR(Rd[3:6],  rot_cur[3:6])
+        ev_lh = ep(pd[6:9],  pos_cur[6:9])
+        ew_lh = eR(Rd[6:9],  rot_cur[6:9])
+        ev_rh = ep(pd[9:12], pos_cur[9:12])
+        ew_rh = eR(Rd[9:12], rot_cur[9:12])
 
-        #Calculate reference velocity
+        ev_p = ep(ppd, self.ppw)
+        ew_p = eR(Rpd, self.Rpw)
+
+        self.e = np.concatenate((ev_lf, ew_lf, ev_rf, ew_rf, ev_lh, ew_lh, ev_rh, ew_rh, ev_p, ew_p))
+
         xrdot = xddot + self.lam * self.e
 
-        #Calculate the jacobian at the last value of qc
-        #Calculate the new value fo qcdot w/ Jacobian
+        qdotsec_full = np.concatenate((np.zeros(6), self.lam2 * (self.qsteady - self.qc)))
 
-        # qcdot = self.W @ self.W @ full_jac.T @ np.linalg.pinv(full_jac @ self.W @ self.W @ full_jac.T) @ xrdot
-        qdotsec = self.lam2 * (self.qsteady - self.qc)
-        qcdot = np.linalg.pinv(full_jac) @ (xrdot - full_jac @ qdotsec) + qdotsec
+        free = np.ones(36)
+        while True:
+            J = full_jac * free
+            sec = qdotsec_full * free
+            qcdot_full = np.linalg.pinv(J) @ (xrdot - J @ sec) + sec
 
-        #Numerically Integrate
-        self.qc = self.qc + (self.dt * qcdot)
+            qcdot = qcdot_full[6:]
+            qnext = self.qc + self.dt * qcdot
+            over = (free[6:] == 1) & ((qnext > self.qmax) | (qnext < self.qmin))
+            if not over.any():
+                break
+            free[6:][over] = 0
+        qcdot_pelvis = qcdot_full[0:6]
 
-        qc = self.qc
-        return qc, qcdot
+        self.ppw = self.ppw + self.dt * qcdot_pelvis[0:3]
+        w = np.linalg.norm(qcdot_pelvis[3:6])
+        if w > 0:
+            self.Rpw = Rotn(qcdot_pelvis[3:6] / w, w * self.dt) @ self.Rpw
+        self.qc = np.clip(self.qc + self.dt * qcdot, self.qmin, self.qmax)
+
+        return self.qc, qcdot
 
     def skew(self, omega):
         skew = np.array([[0, -omega[2], omega[1]],
@@ -187,50 +202,38 @@ class TrajectoryNode(Node):
                          [-omega[1], omega[0], 0]])
         return skew
 
-    def calc_chains(self):
-        (p_lf, R_lf, Jv_lf, Jw_lf) = self.lfoot.fkin(self.qc[self.lfootindex])
-        (p_rf, R_rf, Jv_rf, Jw_rf) = self.rfoot.fkin(self.qc[self.rfootindex])
-        (p_lh, R_lh, Jv_lh, Jw_lh) = self.lhand.fkin(self.qc[self.lhandindex])
-        (p_rh, R_rh, Jv_rh, Jw_rh) = self.rhand.fkin(self.qc[self.rhandindex])
-        (p_ne, R_ne, Jv_ne, Jw_ne) =  self.neck.fkin(self.qc[self.nindex])
+    def fkin_chain(self, chain, index):
+        ppw, Rpw = self.ppw, self.Rpw
+        (pcp, Rcp, Jv, Jw) = chain.fkin(self.qc[index])
+        pcw = ppw + Rpw @ pcp
+        Rcw = Rpw @ Rcp
 
+        r = Rpw @ pcp
 
-        Jv_full_lf = self.Jblank.copy() ; Jv_full_lf[:, self.lfootindex] = Jv_lf
-        Jw_full_lf = self.Jblank.copy() ; Jw_full_lf[:, self.lfootindex] = Jw_lf
-        Jv_full_rf = self.Jblank.copy() ; Jv_full_rf[:, self.rfootindex] = Jv_rf
-        Jw_full_rf = self.Jblank.copy() ; Jw_full_rf[:, self.rfootindex] = Jw_rf
-        Jv_full_lh = self.Jblank.copy() ; Jv_full_lh[:, self.lhandindex] = Jv_lh
-        Jw_full_lh = self.Jblank.copy() ; Jw_full_lh[:, self.lhandindex] = Jw_lh
-        Jv_full_rh = self.Jblank.copy() ; Jv_full_rh[:, self.rhandindex] = Jv_rh
-        Jw_full_rh = self.Jblank.copy() ; Jw_full_rh[:, self.rhandindex] = Jw_rh
-        Jv_full_ne = self.Jblank.copy() ;  Jv_full_ne[:, self.nindex   ]  = Jv_ne
-        Jw_full_ne = self.Jblank.copy() ;  Jw_full_ne[:, self.nindex   ]  = Jw_ne
+        Jv_joints = self.Jblank.copy() ; Jv_joints[:, index] = Rpw @ Jv
+        Jw_joints = self.Jblank.copy() ; Jw_joints[:, index] = Rpw @ Jw
 
-        pt_rf = R_lf.T @ (p_rf - p_lf) 
-        pt_lh = R_lf.T @ (p_lh - p_lf)
-        pt_rh = R_lf.T @ (p_rh - p_lf)
-        pt_ne = R_lf.T @ (p_ne - p_lf)
+        Jv_pelvis = np.hstack((np.eye(3),       -self.skew(r)))
+        Jw_pelvis = np.hstack((np.zeros((3,3)),  np.eye(3)))
 
-        Rt_rf = R_lf.T @ R_rf
-        Rt_lh = R_lf.T @ R_lh
-        Rt_rh = R_lf.T @ R_rh
-        Rt_ne = R_lf.T @ R_ne
+        Jv_full = np.hstack((Jv_pelvis,  Jv_joints))
+        Jw_full = np.hstack((Jw_pelvis,  Jw_joints))
+        J = np.vstack((Jv_full, Jw_full))
 
-        Jvt_full_rf = R_lf.T @ (Jv_full_rf - Jv_full_lf + self.skew(p_rf - p_lf) @ Jw_full_lf)
-        Jvt_full_lh = R_lf.T @ (Jv_full_lh - Jv_full_lf + self.skew(p_lh - p_lf) @ Jw_full_lf)
-        Jvt_full_rh = R_lf.T @ (Jv_full_rh - Jv_full_lf + self.skew(p_rh - p_lf) @ Jw_full_lf)
-        Jvt_full_ne = R_lf.T @ (Jv_full_ne - Jv_full_lf + self.skew(p_ne - p_lf) @ Jw_full_lf)
+        return pcw, Rcw, J
 
-        Jwt_full_rf = R_lf.T @ (Jw_full_rf - Jw_full_lf)
-        Jwt_full_lh = R_lf.T @ (Jw_full_lh - Jw_full_lf)
-        Jwt_full_rh = R_lf.T @ (Jw_full_rh - Jw_full_lf)
-        Jwt_full_ne = R_lf.T @ (Jw_full_ne - Jw_full_lf)
+    def fkin(self):
+        (p_lf, R_lf, J_lf) = self.fkin_chain(self.lfoot, self.lfootindex)
+        (p_rf, R_rf, J_rf) = self.fkin_chain(self.rfoot, self.rfootindex)
+        (p_lh, R_lh, J_lh) = self.fkin_chain(self.lhand, self.lhandindex)
+        (p_rh, R_rh, J_rh) = self.fkin_chain(self.rhand, self.rhandindex)
 
-        fulljac = np.vstack((Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jvt_full_ne, Jwt_full_ne))
-        pos_cur = np.concatenate((pt_rf, pt_lh, pt_rh, pt_ne))
-        rot_cur = np.vstack((Rt_rf, Rt_lh, Rt_rh, Rt_ne))
+        p = np.concatenate((p_lf, p_rf, p_lh, p_rh))
+        R = np.vstack((R_lf, R_rf, R_lh, R_rh))
+        J = np.vstack((J_lf, J_rf, J_lh, J_rh))
 
-        return fulljac, pos_cur, rot_cur
+        return p, R, J
+
     
     # Update - send a new joint command every time step.
     def update(self):
@@ -238,36 +241,31 @@ class TrajectoryNode(Node):
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        pd = self.P0.copy()
-        T = 5
-        x = 11
-
-        if self.t < T:
-            hand,handdot = goto(self.t, T, self.P0[x], self.P0[x] - 0.11)
-            self.handz = hand
-            self.handzdot = handdot
+        T = 2
+        depth = 0.25
+        t = fmod(self.t, 2*T)
+        if t < T:
+            (s, sdot) = goto(t,     T, 0.0, 1.0)
         else:
-            hand,handdot = self.handz, self.handzdot
+            (s, sdot) = goto(t - T, T, 1.0, 0.0)
+        down = np.array([0, 0, -depth])
 
+        ppd = self.pp0 + down * s
+        vpd = down * sdot
+        Rpd = self.Rp0
+        wpd = vzero()
+
+        pd = self.P0.copy()
         vd = np.zeros(12)
-        pd[x] = hand
-        vd[x] = handdot
+        pd[6:12] = self.P0[6:12] + np.tile(down * s, 2)
+        vd[6:12] = np.tile(down * sdot, 2)
 
         Rd = self.R0
         wd = np.zeros(12)
 
-        print('pd', pd)
 
-
-        xddot = np.array([])
-        i = 0
-        while i < 12:
-            xddot = np.append(xddot, vd[i:i+3])
-            xddot = np.append(xddot, wd[i:i+3])
-            i += 3
-        
-
-        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot)
+        xddot = np.concatenate([np.concatenate((vd[i:i+3], wd[i:i+3])) for i in range(0,12,3)] + [vpd, wpd])
+        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot, ppd, Rpd)
 
         qc= qct[0:30]
         qcdot = qcdott[0:30]
@@ -289,6 +287,10 @@ class TrajectoryNode(Node):
 #        self.pubtwist.publish(TwistStamped(
 #            header=header,
 #            twist=Twist_from_vw(vd,wd)))
+        self.tfbroad.sendTransform(TransformStamped(
+            header=header,
+            child_frame_id='pelvis',
+            transform=Transform_from_Rp(self.Rpw, self.ppw)))
 #        self.tfbroad.sendTransform(TransformStamped(
 #            header=header,
 #            child_frame_id='desired',
