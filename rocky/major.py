@@ -99,14 +99,16 @@ class TrajectoryNode(Node):
         self.Npelvis = 6
 
         self.qc = np.zeros(36)
-        self.e = np.zeros(24)
+        self.e = np.zeros(18)
         
         self.lam = 20
+        self.gamma = .5
 
         # Define the matching initial joint/task positions.
         self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm + self.Npelvis))
 
 
+        _, self.P0, self.R0 = self.calc_chains()
         ##############################################################
         # Setup the logistics of the node:
         # Add publishers to send the joint and task commands.  Also
@@ -144,7 +146,9 @@ class TrajectoryNode(Node):
         (full_jac, pos_cur, rot_cur) = self.calc_chains()
         #Calculate the jacobian at the last value of qc
         #Calculate the new value fo qcdot w/ Jacobian
-        qcdot = np.linalg.pinv(full_jac) @ xrdot
+
+        Jdinv = full_jac.T @ np.linalg.inv(full_jac @ full_jac.T + self.gamma**2 * np.eye(18))
+        qcdot = Jdinv @ xrdot
 
         #Numerically Integrate
         self.qc = self.qc + (self.dt * qcdot)
@@ -156,10 +160,11 @@ class TrajectoryNode(Node):
         ew_lf = eR(rot_cur[3:6], Rd[3:6])
         ev_rf = ep(pos_cur[6:9], pd[6:9])
         ew_rf = eR(rot_cur[6:9], Rd[6:9])
-        ev_p  = np.zeros(3)
-        ew_p  = np.zeros(3)
 
-        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf, ev_p, ew_p))
+        print("ev_rh", ev_rh)
+        print(pos_cur - pd)
+
+        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf))
         qc = self.qc
         return qc, qcdot
 
@@ -201,7 +206,7 @@ class TrajectoryNode(Node):
         Jwt_full_lh = R_lf.T @ (Jw_full_lh - Jw_full_lf)
         Jwt_full_rh = R_lf.T @ (Jw_full_rh - Jw_full_lf)
 
-        fulljac = np.vstack((Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh, Jv_full_p, Jw_full_p))
+        fulljac = np.vstack((Jvt_full_rf, Jwt_full_rf, Jvt_full_lh, Jwt_full_lh, Jvt_full_rh, Jwt_full_rh))
         pos_cur = np.concatenate((pt_rf, pt_lh, pt_rh))
         rot_cur = np.vstack((Rt_rf, Rt_lh, Rt_rh))
 
@@ -213,13 +218,15 @@ class TrajectoryNode(Node):
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        (_, pos_cur, rot_cur) = self.calc_chains()
+        pd = self.P0
+        hand,handdot = goto(self.t, 10, self.P0[5], self.P0[5] - 0.05)
+        x = 5
+        pd[x] = pd[x+3] = hand
+        vd = np.zeros(9)
+        vd[x] = vd[x+3] = handdot
 
-        pd = np.concatenate((pos_cur, np.zeros(3)))
-        vd = np.zeros(12)
-
-        Rd = np.vstack((rot_cur, np.eye(3)))
-        wd = np.zeros(12)
+        Rd = self.R0
+        wd = np.zeros(9)
 
         xddot = np.concatenate((vd, wd))
 
