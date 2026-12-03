@@ -103,12 +103,13 @@ class TrajectoryNode(Node):
         # start at non singular position
         self.qc[[3, 9]] = 0.3
         self.qc[[2, 8, 4, 10]] = -0.15
-        self.qc[[19, 26]] = [0.3, -0.3]
+        self.qc[[19, 26]] = [0.6, -0.6]
 
         self.qsteady = self.qc.copy()
 
-        self.e = np.zeros(30)
-        
+        self.e = np.zeros(24)
+
+        self.rl,self.rldot,self.ll,self.lldot,self.rh,self.rhdot,self.lh,self.lhdot = np.zeros(8)
         self.lam = 20
         self.lam2 = 10
 
@@ -119,6 +120,7 @@ class TrajectoryNode(Node):
         self.Rpw = Reye()
 
         self.P0, self.R0, _ = self.fkin()
+        self.pc = self.P0.copy()
         self.pp0, self.Rp0 = self.ppw.copy(), self.Rpw.copy()
         ##############################################################
         # Setup the logistics of the node:
@@ -150,11 +152,11 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-    def ikin_handler(self, pd, Rd, xddot, ppd, Rpd):        
+    def ikin_handler(self, pd, Rd, xddot):        
         (pos_cur, rot_cur, full_jac) = self.fkin()
 
         J_pelvis = np.hstack((np.eye(6), np.zeros((6, 30))))
-        full_jac = np.vstack((full_jac, J_pelvis))
+        full_jac = np.vstack((full_jac))
 
         ev_lf = ep(pd[0:3],  pos_cur[0:3])
         ew_lf = eR(Rd[0:3],  rot_cur[0:3])
@@ -165,10 +167,10 @@ class TrajectoryNode(Node):
         ev_rh = ep(pd[9:12], pos_cur[9:12])
         ew_rh = eR(Rd[9:12], rot_cur[9:12])
 
-        ev_p = ep(ppd, self.ppw)
-        ew_p = eR(Rpd, self.Rpw)
+        # ev_p = ep(ppd, self.ppw)
+        # ew_p = eR(Rpd, self.Rpw)
 
-        self.e = np.concatenate((ev_lf, ew_lf, ev_rf, ew_rf, ev_lh, ew_lh, ev_rh, ew_rh, ev_p, ew_p))
+        self.e = np.concatenate((ev_lf, ew_lf, ev_rf, ew_rf, ev_lh, ew_lh, ev_rh, ew_rh))
 
         xrdot = xddot + self.lam * self.e
 
@@ -192,7 +194,7 @@ class TrajectoryNode(Node):
         w = np.linalg.norm(qcdot_pelvis[3:6])
         if w > 0:
             self.Rpw = Rotn(qcdot_pelvis[3:6] / w, w * self.dt) @ self.Rpw
-        self.qc = np.clip(self.qc + self.dt * qcdot, self.qmin, self.qmax)
+        self.qc = self.qc + self.dt * qcdot
 
         return self.qc, qcdot
 
@@ -241,31 +243,57 @@ class TrajectoryNode(Node):
         self.t   = self.t   + self.dt
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
-        T = 2
-        depth = 0.25
-        t = fmod(self.t, 2*T)
-        if t < T:
-            (s, sdot) = goto(t,     T, 0.0, 1.0)
-        else:
-            (s, sdot) = goto(t - T, T, 1.0, 0.0)
-        down = np.array([0, 0, -depth])
 
-        ppd = self.pp0 + down * s
-        vpd = down * sdot
-        Rpd = self.Rp0
-        wpd = vzero()
+        T = 0.5
+        depth = 0.15
+        t = fmod(self.t,4*T)
 
         pd = self.P0.copy()
+        up = np.array([0,0,depth])
         vd = np.zeros(12)
-        pd[6:12] = self.P0[6:12] + np.tile(down * s, 2)
-        vd[6:12] = np.tile(down * sdot, 2)
+
+        rldot, lhdot, lldot, rhdot = np.zeros(4)
+        n = self.t // (2*T) if t != 0 else 0.0
+        if t < T:
+            (self.rl, rldot) = goto(t,     T, n,n+ (1.0 ))
+            print(self.rl)
+        elif t < 2*T:
+            (self.lh, lhdot) = goto(t-T, T, n,n+(1.0 ))
+
+        elif t < 3*T:
+            (self.ll, lldot) = goto(t-2*T, T, n,n+ 1.0)
+
+        else:
+            (self.rh, rhdot) = goto(t - 3*T, T, n,n+ 1.0)
+
+
+        pd[3:6] += up*self.rl
+        vd[3:6] = up*rldot        
+        pd[0:3] += up*self.ll
+        vd[0:3] = up*lldot
+        pd[9:12] += up*self.rh
+        vd[9:12] = up*rhdot
+    
+        pd[6:9] += up*self.lh
+        vd[6:9] = up*lhdot
+        
+        
+        
+        # vd += [up*self.lldot, up*self.rldot,up*self.lhdot,up*self.rhdot]
+        # pd[6:12] = self.P0[6:12] + np.tile(down * s, 2)
+        # vd[6:12] = np.tile(down * sdot, 2)
+
+        
+        
+
+        
 
         Rd = self.R0
         wd = np.zeros(12)
 
 
-        xddot = np.concatenate([np.concatenate((vd[i:i+3], wd[i:i+3])) for i in range(0,12,3)] + [vpd, wpd])
-        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot, ppd, Rpd)
+        xddot = np.concatenate([np.concatenate((vd[i:i+3], wd[i:i+3])) for i in range(0,12,3)])
+        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot)
 
         qc= qct[0:30]
         qcdot = qcdott[0:30]
@@ -291,11 +319,6 @@ class TrajectoryNode(Node):
             header=header,
             child_frame_id='pelvis',
             transform=Transform_from_Rp(self.Rpw, self.ppw)))
-#        self.tfbroad.sendTransform(TransformStamped(
-#            header=header,
-#            child_frame_id='desired',
-#            transform=Transform_from_Rp(Rd,pd)))
-
 
 #
 #  Main Code
