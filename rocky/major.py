@@ -152,10 +152,22 @@ class TrajectoryNode(Node):
         self.destroy_node()
 
     def ikin_handler(self, pd, Rd, xddot):        
+        (full_jac, pos_cur, rot_cur) = self.calc_chains()
+
+        ev_rh = ep(pd[:3], pos_cur[:3])
+        ew_rh = eR(Rd[:3], rot_cur[:3])
+        ev_lf = ep(pd[3:6], pos_cur[3:6])
+        ew_lf = eR(Rd[3:6], rot_cur[3:6])
+        ev_rf = ep(pd[6:9], pos_cur[6:9])
+        ew_rf = eR(Rd[6:9], rot_cur[6:9])
+        ev_ne = ep(pd[9:12], pos_cur[9:12])
+        ew_ne = eR(Rd[9:12], rot_cur[9:12])
+
+        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf, ev_ne, ew_ne))
+
         #Calculate reference velocity
         xrdot = xddot + self.lam * self.e
 
-        (full_jac, pos_cur, rot_cur) = self.calc_chains()
         #Calculate the jacobian at the last value of qc
         #Calculate the new value fo qcdot w/ Jacobian
 
@@ -166,20 +178,6 @@ class TrajectoryNode(Node):
         #Numerically Integrate
         self.qc = self.qc + (self.dt * qcdot)
 
-        #Calculate the new position and thus error (in both translation and rotational)
-        ev_rh = ep(pd[:3], pos_cur[:3])
-        ew_rh = eR(Rd[:3], rot_cur[:3])
-        ev_lf = ep(pd[3:6], pos_cur[3:6])
-        ew_lf = eR(Rd[3:6], rot_cur[3:6])
-        ev_rf = ep(pd[6:9], pos_cur[6:9])
-        ew_rf = eR(Rd[6:9], rot_cur[6:9])
-        ev_ne = ep(pd[9:12], pos_cur[9:12])
-        ew_ne = eR(Rd[9:12], rot_cur[9:12])
-
-        # print("ev_rh", ev_rh)
-        # print(pos_cur - pd)
-
-        self.e = np.concatenate((ev_rh, ew_rh, ev_lf, ew_lf, ev_rf, ew_rf, ev_ne, ew_ne))
         qc = self.qc
         return qc, qcdot
 
