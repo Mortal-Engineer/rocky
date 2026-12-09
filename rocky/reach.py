@@ -91,6 +91,8 @@ class TrajectoryNode(Node):
         joints = {j.name: j for j in Robot.from_xml_string(read_HTML(self)).joints}
         self.qmin = np.array([joints[name].limit.lower for name in self.atlasnames])
         self.qmax = np.array([joints[name].limit.upper for name in self.atlasnames])
+        qdotmax = np.array([joints[name].limit.velocity for name in self.atlasnames])
+        self.W = np.diag(np.concatenate((np.full(6, qdotmax.max()), qdotmax)) / qdotmax.max())
 
         self.NLleg = 6
         self.NRleg = 6
@@ -103,16 +105,13 @@ class TrajectoryNode(Node):
         # start at non singular position
         self.qc[[3, 9]] = 0.3
         self.qc[[2, 8, 4, 10]] = -0.15
-        self.qc[[19, 26]] = [0.6, -0.6]
-
-        self.qsteady = self.qc.copy()
+        self.qc[[19, 26]] = [0, -0]
 
         self.e = np.zeros(24)
 
         self.rl,self.rldot,self.ll,self.lldot,self.rh,self.rhdot,self.lh,self.lhdot = np.zeros(8)
         self.lam = 20
-        self.lam2 = 10
-        self.gamma = 0.1
+        self.gamma = 0.2
 
         # Define the matching initial joint/task positions.
         self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm))
@@ -168,21 +167,31 @@ class TrajectoryNode(Node):
         ev_rh = ep(pd[9:12], pos_cur[9:12])
         ew_rh = eR(Rd[9:12], rot_cur[9:12])
 
-        # ev_p = ep(ppd, self.ppw)
-        # ew_p = eR(Rpd, self.Rpw)
-
         self.e = np.concatenate((ev_lf, ew_lf, ev_rf, ew_rf, ev_lh, ew_lh, ev_rh, ew_rh))
 
-        xrdot = xddot + self.lam * self.e
-
-        qdotsec_full = np.concatenate((np.zeros(6), self.lam2 * (self.qsteady - self.qc)))
-
+        
         free = np.ones(36)
+        e_level = eR(self.Rp0, self.Rpw)
+
         while True:
-            J = full_jac * free
-            sec = qdotsec_full * free
-            dinv = J.T @ np.linalg.inv(J @ J.T + self.gamma ** 2 * np.eye(24))
-            qcdot_full = dinv @ (xrdot - J @ sec) + sec
+            Jbar = (full_jac @ self.W) * free
+            Jpbar = np.vstack((Jbar[:18], J_pelvis[3:6] @ self.W))
+            Jsbar = Jbar[18:21]
+            e_capped = self.e
+            e_capped[18:21] = e_cap(self.e[18:21], 0.02)
+
+            xrdot = xddot + self.lam * e_capped
+            xrpdot = np.concatenate((xrdot[:18], self.lam * e_level))
+            xrsdot = xrdot[18:21]
+            Jp_inv = Jpbar.T @ np.linalg.inv(Jpbar @ Jpbar.T + self.gamma ** 2 * np.eye(21))
+            qpdot_bar = Jp_inv @ xrpdot
+
+            Np = (np.eye(36) - Jp_inv @ Jpbar)
+            JsNp = Jsbar @ Np
+            JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gamma ** 2 * np.eye(3))
+            qsdot_bar = JsNp_inv @ (xrsdot - Jsbar @ qpdot_bar)
+            qdot_bar = qpdot_bar + Np @ qsdot_bar
+            qcdot_full = self.W @ qdot_bar
 
             qcdot = qcdot_full[6:]
             qnext = self.qc + self.dt * qcdot
@@ -190,13 +199,14 @@ class TrajectoryNode(Node):
             if not over.any():
                 break
             free[6:][over] = 0
+        
         qcdot_pelvis = qcdot_full[0:6]
 
         self.ppw = self.ppw + self.dt * qcdot_pelvis[0:3]
         w = np.linalg.norm(qcdot_pelvis[3:6])
         if w > 0:
             self.Rpw = Rotn(qcdot_pelvis[3:6] / w, w * self.dt) @ self.Rpw
-        self.qc = self.qc + self.dt * qcdot
+        self.qc = np.clip(self.qc + self.dt * qcdot, self.qmin, self.qmax)
 
         return self.qc, qcdot
 
@@ -249,7 +259,7 @@ class TrajectoryNode(Node):
 
         pd = self.P0.copy()
         vd = np.zeros(12)
-        up = np.array([0, 0 ,-2])
+        up = np.array([-5, 0 ,-5])
 
         if self.t < T:
             (self.rh, rhdot) = goto(self.t, T, 0, 1) # 0-2, 2-4
@@ -258,17 +268,6 @@ class TrajectoryNode(Node):
 
         pd[9:12] += up * self.rh
         vd[9:12] = up*rhdot
-
-        
-        
-        
-        # vd += [up*self.lldot, up*self.rldot,up*self.lhdot,up*self.rhdot]
-        # pd[6:12] = self.P0[6:12] + np.tile(down * s, 2)
-        # vd[6:12] = np.tile(down * sdot, 2)
-
-        
-        
-
         
 
         Rd = self.R0
@@ -302,6 +301,11 @@ class TrajectoryNode(Node):
             header=header,
             child_frame_id='pelvis',
             transform=Transform_from_Rp(self.Rpw, self.ppw)))
+
+def e_cap(e, emax):
+    n = np.linalg.norm(e)
+    print(n)
+    return e * min(1, emax / n) if n > 0 else e
 
 #
 #  Main Code
