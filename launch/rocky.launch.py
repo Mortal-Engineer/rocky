@@ -65,7 +65,7 @@ def generate_launch_description():
     node_trajectory = Node(
         name       = 'trajectory', 
         package    = 'rocky',
-        executable = 'major',
+        executable = 'reach',
         output     = 'screen')
 
 

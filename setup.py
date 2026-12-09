@@ -38,7 +38,9 @@ setup(
         'console_scripts': [
             'hw6p4      = rocky.hw6p4:main',
             'prelim     = rocky.prelim:main',
-            'major      = rocky.major:main'
+            'major      = rocky.major:main',
+            'climb      = rocky.climb:main', 
+            'reach      = rocky.reach:main'
         ],
     },
 )

@@ -1,0 +1,40 @@
+[0.925s] Invoking command in '/home/blake/robotws/src/rocky/build/rocky': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/blake/robotws/src/rocky/build/rocky/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/blake/robotws/src/rocky/install/rocky/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/blake/robotws/src/rocky/build/rocky/build --no-deps symlink_data
+[1.178s] running develop
+[1.345s] running egg_info
+[1.346s] creating rocky.egg-info
+[1.362s] writing rocky.egg-info/PKG-INFO
+[1.362s] writing dependency_links to rocky.egg-info/dependency_links.txt
+[1.363s] writing entry points to rocky.egg-info/entry_points.txt
+[1.363s] writing requirements to rocky.egg-info/requires.txt
+[1.363s] writing top-level names to rocky.egg-info/top_level.txt
+[1.363s] writing manifest file 'rocky.egg-info/SOURCES.txt'
+[1.395s] reading manifest file 'rocky.egg-info/SOURCES.txt'
+[1.396s] writing manifest file 'rocky.egg-info/SOURCES.txt'
+[1.414s] running build_ext
+[1.414s] Creating /home/blake/robotws/src/rocky/install/rocky/lib/python3.12/site-packages/rocky.egg-link (link to .)
+[1.414s] Installing climb script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+[1.414s] Installing hw6p4 script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+[1.415s] Installing major script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+[1.415s] Installing prelim script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+[1.415s] Installing reach script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+[1.415s] 
+[1.415s] Installed /home/blake/robotws/src/rocky/build/rocky
+[1.415s] running symlink_data
+[1.415s] creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index
+[1.415s] creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index
+[1.416s] creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index/packages
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/resource/rocky -> /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index/packages
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/package.xml -> /home/blake/robotws/src/rocky/install/rocky/share/rocky
+[1.416s] creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/launch
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/launch/rocky.launch.py -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/launch
+[1.416s] creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/urdf.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/viewurdf.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+[1.416s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/viewatlas.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+[1.416s] creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+[1.417s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/sixDOF_Obstacle.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+[1.417s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlasfixed.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+[1.417s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlas.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+[1.417s] symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlas_v5.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+[1.417s] creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/meshes
+[1.436s] Invoked command in '/home/blake/robotws/src/rocky/build/rocky' returned '0': DEBUGINFOD_URLS=https://debuginfod.ubuntu.com PYTHONPATH=/home/blake/robotws/src/rocky/build/rocky/prefix_override:/usr/lib/python3/dist-packages/colcon_core/task/python/colcon_distutils_commands:/home/blake/robotws/src/rocky/install/rocky/lib/python3.12/site-packages:${PYTHONPATH} /usr/bin/python3 -W ignore:setup.py install is deprecated -W ignore:easy_install command is deprecated setup.py develop --editable --build-directory /home/blake/robotws/src/rocky/build/rocky/build --no-deps symlink_data

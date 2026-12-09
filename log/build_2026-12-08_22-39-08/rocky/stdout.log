@@ -1,0 +1,38 @@
+running develop
+running egg_info
+creating rocky.egg-info
+writing rocky.egg-info/PKG-INFO
+writing dependency_links to rocky.egg-info/dependency_links.txt
+writing entry points to rocky.egg-info/entry_points.txt
+writing requirements to rocky.egg-info/requires.txt
+writing top-level names to rocky.egg-info/top_level.txt
+writing manifest file 'rocky.egg-info/SOURCES.txt'
+reading manifest file 'rocky.egg-info/SOURCES.txt'
+writing manifest file 'rocky.egg-info/SOURCES.txt'
+running build_ext
+Creating /home/blake/robotws/src/rocky/install/rocky/lib/python3.12/site-packages/rocky.egg-link (link to .)
+Installing climb script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+Installing hw6p4 script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+Installing major script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+Installing prelim script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+Installing reach script to /home/blake/robotws/src/rocky/install/rocky/lib/rocky
+
+Installed /home/blake/robotws/src/rocky/build/rocky
+running symlink_data
+creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index
+creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index
+creating /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index/packages
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/resource/rocky -> /home/blake/robotws/src/rocky/install/rocky/share/ament_index/resource_index/packages
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/package.xml -> /home/blake/robotws/src/rocky/install/rocky/share/rocky
+creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/launch
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/launch/rocky.launch.py -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/launch
+creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/urdf.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/viewurdf.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/rviz/viewatlas.rviz -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/rviz
+creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/sixDOF_Obstacle.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlasfixed.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlas.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+symbolically linking /home/blake/robotws/src/rocky/build/rocky/urdf/atlas_v5.urdf -> /home/blake/robotws/src/rocky/install/rocky/share/rocky/urdf
+creating /home/blake/robotws/src/rocky/install/rocky/share/rocky/meshes
