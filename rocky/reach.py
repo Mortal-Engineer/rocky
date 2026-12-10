@@ -104,6 +104,7 @@ class TrajectoryNode(Node):
 
         # start at non singular position
         self.qc[[3, 9]] = 0.3
+        self.qc[[1, 7]] = [0.3, -0.3]
         self.qc[[2, 8, 4, 10]] = -0.15
         self.qc[[19, 26]] = [0, -0]
 
@@ -259,7 +260,7 @@ class TrajectoryNode(Node):
 
         pd = self.P0.copy()
         vd = np.zeros(12)
-        up = np.array([-5, 0 ,-5])
+        up = np.array([0, 0 ,-5])
 
         if self.t < T:
             (self.rh, rhdot) = goto(self.t, T, 0, 1) # 0-2, 2-4
