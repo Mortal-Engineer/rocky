@@ -23,7 +23,10 @@ from rclpy.node         import Node
 from geometry_msgs.msg  import PoseStamped, TwistStamped
 from geometry_msgs.msg  import TransformStamped
 from sensor_msgs.msg    import JointState
-from std_msgs.msg       import Header
+from std_msgs.msg       import Header, ColorRGBA
+from geometry_msgs.msg  import Point
+from visualization_msgs.msg import Marker, MarkerArray
+from rclpy.qos          import QoSProfile, DurabilityPolicy
 
 # Grab the Utilities
 from utils.TransformHelpers     import *
@@ -32,6 +35,64 @@ from utils.TrajectoryUtils      import *
 # Grab the general fkin from HW5 P6.
 from rocky.KinematicChain     import KinematicChain, read_HTML
 from urdf_parser_py.urdf      import Robot
+
+
+WALL_X      = 0.45                  # wall plane, meters ahead of pelvis
+WALL_SCALE  = 2.15 / 520.0          # meters per pixel
+WALL_PX_MID = 200.0                 # pixel column of the wall centerline
+WALL_PX_FLR = 880.0                 # pixel row of the floor
+WALL_PX_TOP = 150.0                 # pixel row of the top edge of the wall
+WALL_PX_L, WALL_PX_R = 40.0, 560.0  # pixel columns of the wall edges
+WALL_THICK  = 0.04                  # panel thickness (m)
+WALL_MARGIN = 0.25                  # extra panel beyond the outermost holds (m)
+HOLD_RADIUS = 0.04
+
+COLORS = {'red':    (0.85, 0.15, 0.15),
+          'blue':   (0.15, 0.35, 0.85),
+          'green':  (0.45, 0.65, 0.35),
+          'yellow': (0.95, 0.85, 0.10),
+          'purple': (0.50, 0.20, 0.75),
+          'wood':   (0.78, 0.62, 0.42),
+          'white':  (1.00, 1.00, 1.00)}
+
+HOLDS = [
+    (165, 835, 'purple'), ( 98, 428, 'blue'),
+    (262, 192, 'red'),    (370, 305, 'red'),
+    (195, 385, 'red'),    (355, 445, 'green'),
+    (508, 425, 'red'),    (552, 435, 'blue'),   (462, 478, 'yellow'),
+    (100, 518, 'yellow'), (238, 520, 'red'),    (326, 520, 'yellow'),
+    (460, 520, 'yellow'), (555, 528, 'red'),    ( 92, 572, 'purple'),
+    (285, 570, 'red'),    (462, 568, 'red'),    (557, 572, 'blue'),
+    ( 52, 612, 'yellow'), (378, 605, 'purple'), (462, 612, 'red'),
+    (563, 622, 'red'),    (175, 650, 'blue'),   (508, 658, 'red'),
+    (557, 660, 'blue'),   (210, 730, 'red'),    ( 68, 735, 'blue'),
+    ( 45, 755, 'yellow'), (470, 755, 'yellow'), (555, 755, 'red'),
+    (303, 775, 'yellow'), (398, 783, 'blue'),   (560, 808, 'red'),
+    ( 45, 810, 'purple'), (185, 808, 'yellow'), (115, 832, 'blue'),
+    (190, 252, 'blue'),   (260, 833, 'blue'),   (307, 828, 'purple'),
+    (378, 848, 'red'),
+]
+
+TRAJECTORY = [
+    ('rh', 10),
+    ('rl', 0),
+    ('lh', 1),
+    ('ll', 33),
+    ('rl', 25),
+    ('rh', 4),
+    ('ll', 22),
+    ('lh', 36),
+    ('rh', 3),
+    ('rl', 15),
+    ('rh', 2),
+    ('ll', 10),
+]
+
+def hold_positions(floor_z):
+    return np.array([[WALL_X,
+                      (WALL_PX_MID - px) * WALL_SCALE,
+                      floor_z + (WALL_PX_FLR - py) * WALL_SCALE]
+                     for (px, py, _) in HOLDS])
 
 
 
@@ -86,6 +147,15 @@ class TrajectoryNode(Node):
         self.rlegtaskv  = list(range(6, 9))
         self.llegtaskv  = list(range(0, 3))
 
+        self.vidx = {'ll': list(range(0, 3)),
+                     'rl': list(range(3, 6)),
+                     'lh': list(range(6, 9)),
+                     'rh': list(range(9, 12))}
+        self.taskv = {'ll': self.llegtaskv,
+                      'rl': self.rlegtaskv,
+                      'lh': self.lhandtaskv,
+                      'rh': self.rhandtaskv}
+
  
         # Set up the kinematic chain object.
         self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', np.array(self.atlasnames)[self.rfootindex])
@@ -113,13 +183,6 @@ class TrajectoryNode(Node):
         self.vblend = 0.05
 
         # start at non singular position
-        """
-        self.qc[[3, 9]] = 0.3
-        self.qc[[2, 8, 4, 10]] = -0.15
-        self.qc[[19, 26]] = [0.8, -0.8]
-        self.qc[[16, 23]] = [-0.5, 0.5]
-        """
-
         self.qc[[3, 9]]        = 1.0           # knees (kny)
         self.qc[[2, 8, 4, 10]] = -0.5          # hip pitch (hpy) and ankle pitch (aky)
         self.qc[[19, 26]] = [0.8, -0.8]
@@ -127,16 +190,13 @@ class TrajectoryNode(Node):
 
 
         self.qsteady = self.qc.copy()
-        #elf.qsteady[[4]] = (self.qmax[4] + self.qmin[4])/2 
-        #self.qsteady[[10]] = (self.qmax[10] + self.qmin[10])/2 
-        #self.qsteady[[13]] = (self.qmax[13] + self.qmin[13])/2 
 
         self.e = np.zeros(24)
 
-        self.rl,self.rldot,self.ll,self.lldot,self.rh,self.rhdot,self.lh,self.lhdot = np.zeros(8)
         self.lam = 20
         self.lam2 = 2
         self.gamma = 0.01
+        self.gammas = 0.1       # secondary (swing limb) damping: graceful when out of reach
 
         # Define the matching initial joint/task positions.
         self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm))
@@ -147,6 +207,13 @@ class TrajectoryNode(Node):
         self.P0, self.R0, _ = self.fkin()
         self.pc = self.P0.copy()
         self.pp0, self.Rp0 = self.ppw.copy(), self.Rpw.copy()
+
+        self.holds = hold_positions(min(self.P0[2], self.P0[5]))
+
+        # Current latched world position of each limb, and the start of the active move.
+        self.tips = {tip: self.P0[idx].copy() for (tip, idx) in self.vidx.items()}
+        self.pstart = None
+        self.previndex = None
         ##############################################################
         # Setup the logistics of the node:
         # Add publishers to send the joint and task commands.  Also
@@ -155,6 +222,12 @@ class TrajectoryNode(Node):
         self.pubpose  = self.create_publisher(PoseStamped, '/pose', 10)
         self.pubtwist = self.create_publisher(TwistStamped, '/twist', 10)
         self.tfbroad  = tf2_ros.TransformBroadcaster(self)
+
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.pubholds = self.create_publisher(MarkerArray, '/holds', latched)
+        self.publish_holds()
+
+        self.holds = np.array([[x[0] - 0.12, x[1], x[2]] for x in self.holds])
 
         # Wait for a connection to happen.  This isn't necessary, but
         # means we don't start until the rest of the system is ready.
@@ -179,6 +252,37 @@ class TrajectoryNode(Node):
         h_lo = ramp(self.qc - self.qmin)    # weight if heading toward lower limit
         s = 0.5 * (1.0 + np.tanh(qdot / self.vblend))   # ~1 heading up, ~0 heading down
         return s * h_up + (1.0 - s) * h_lo
+
+    def publish_holds(self):
+        stamp = self.get_clock().now().to_msg()
+        floor = min(self.P0[2], self.P0[5])
+        width  = (WALL_PX_R - WALL_PX_L) * WALL_SCALE + 2 * WALL_MARGIN
+        height = (WALL_PX_FLR - WALL_PX_TOP) * WALL_SCALE + WALL_MARGIN
+        ymid   = (WALL_PX_MID - 0.5 * (WALL_PX_L + WALL_PX_R)) * WALL_SCALE
+        face   = WALL_X + 0.5 * HOLD_RADIUS        # holds protrude from this plane
+
+        def marker(ns, mid, mtype, color, scale, alpha=1.0):
+            m = Marker()
+            m.header.frame_id = 'world'
+            m.header.stamp    = stamp
+            m.ns, m.id, m.type, m.action = ns, mid, mtype, Marker.ADD
+            m.pose.orientation.w = 1.0
+            m.scale.x, m.scale.y, m.scale.z = scale
+            m.color = ColorRGBA(r=COLORS[color][0], g=COLORS[color][1], b=COLORS[color][2], a=alpha)
+            return m
+
+        def pt(x, y, z):
+            return Point(x=float(x), y=float(y), z=float(z))
+
+        panel = marker('wall', 0, Marker.CUBE, 'wood', (WALL_THICK, width, height))
+        panel.pose.position = pt(face + 0.5 * WALL_THICK, ymid, floor + 0.5 * height)
+
+        holds = marker('holds', 0, Marker.SPHERE_LIST, 'red', (2 * HOLD_RADIUS,) * 3)
+        holds.points = [pt(*p) for p in self.holds]
+        holds.colors = [ColorRGBA(r=COLORS[c][0], g=COLORS[c][1], b=COLORS[c][2], a=1.0)
+                        for (_, _, c) in HOLDS]
+
+        self.pubholds.publish(MarkerArray(markers=[panel, holds]))
 
     # Shutdown
     def shutdown(self):
@@ -233,7 +337,7 @@ class TrajectoryNode(Node):
     
                 Np = (np.eye(36) - Jp_inv @ Jpbar)
                 JsNp = Jsbar @ Np
-                JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gamma ** 2 * np.eye(6))
+                JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gammas ** 2 * np.eye(6))
                 qsdot_bar = JsNp_inv @ (xrsdot - Jsbar @ qpdot_bar)
                 Nps       = Np @ (np.eye(36) - JsNp_inv @ JsNp)    # null space of primary + secondary
                 qtdot_bar = (Winv @ qdot_post) * free              # posture, in weighted coords
@@ -302,61 +406,37 @@ class TrajectoryNode(Node):
         self.now = self.now + rclpy.time.Duration(seconds=self.dt)
 
 
-        T = 1
-        depth = 0.2
-        t = fmod(self.t,(4*T+2))
+        T = 1.5
 
-        pd = self.P0.copy()
-        up = np.array([0,0,depth])
-        vd = np.zeros(12)
+        index = min(int(self.t // T), len(TRAJECTORY) - 1)
+        (tip, holdidx) = TRAJECTORY[index]
+        goal = self.holds[holdidx].copy()
 
-        rldot, lhdot, lldot, rhdot = np.zeros(4)
-        n = self.t // (4*T + 2)
-        if t < T:
-            (self.rl, rldot) = goto5(t,       T, max(2*(n-1)+1,0), 2*n+1) # 0-1, 1-3, 3-5
-            limb = self.rlegtaskv
-        elif t < T + 0.5:
-            limb = self.rlegtaskv
-            pass
-        elif t < 2*T + 0.5:
-            (self.lh, lhdot) = goto5(t -  (T + 0.5), T, max(2*(n-1)+1,0),2*n+1) # 0-1, 1-3, 3-5
-            limb = self.lhandtaskv
-        elif t < 2*T + 1.0:
-            limb = self.lhandtaskv
-            pass
-        elif t < 3*T + 1.0:
-            (self.ll, lldot) = goto5(t -(2*T + 1.0), T, 2*n,2*(n+ 1)) # 0-2, 2-4
-            limb = self.llegtaskv
-        elif t < 3*T + 1.5:
-            limb = self.llegtaskv
-            pass
-        elif t < 4*T + 1.5:
-            (self.rh, rhdot) = goto5(t - (3*T + 1.5), T, 2*n,2*(n+ 1)) # 0-2, 2-4
-            limb = self.rhandtaskv
+        if index != self.previndex:
+            if self.previndex is not None:
+                # Latch where the limb actually ended up, not where it was told to go.
+                (prevtip, _) = TRAJECTORY[self.previndex]
+                self.tips[prevtip] = self.fkin()[0][self.vidx[prevtip]].copy()
+            self.pstart = self.tips[tip].copy()
+            self.previndex = index
+
+        tau = self.t - index * T
+        if tau < T:
+            (s, sdot) = goto5(tau, T, 0.0, 1.0)
         else:
-            limb = self.rhandtaskv
-            pass
+            (s, sdot) = (1.0, 0.0)
+            self.tips[tip] = goal.copy()
 
-        pd[3:6] += up*self.rl
-        vd[3:6] = up*rldot        
-        pd[0:3] += up*self.ll
-        vd[0:3] = up*lldot
-        pd[9:12] += up*self.rh
-        vd[9:12] = up*rhdot
-    
-        pd[6:9] += up*self.lh
-        vd[6:9] = up*lhdot
-        
-        
-        
-        # vd += [up*self.lldot, up*self.rldot,up*self.lhdot,up*self.rhdot]
-        # pd[6:12] = self.P0[6:12] + np.tile(down * s, 2)
-        # vd[6:12] = np.tile(down * sdot, 2)
+        pd = np.concatenate([self.tips[l] for l in self.vidx.keys()])
+        vd = np.zeros(12)
+        pd[self.vidx[tip]] = self.pstart + s * (goal - self.pstart)
+        vd[self.vidx[tip]] = sdot * (goal - self.pstart)
 
-        
-        
+        ix = self.vidx[tip][0]
+        pd[ix] -= 0.2 * sin(pi * s)
+        vd[ix] -= 0.2 * pi * cos(pi * s) * sdot
 
-        
+        limb = self.taskv[tip]
 
         Rd = self.R0
         wd = np.zeros(12)

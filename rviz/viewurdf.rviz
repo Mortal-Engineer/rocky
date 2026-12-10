@@ -253,6 +253,19 @@ Visualization Manager:
       Update Interval: 0
       Value: true
       Visual Enabled: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Wall
+      Namespaces:
+        holds: true
+      Topic:
+        Depth: 5
+        Durability Policy: Transient Local
+        Filter size: 10
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /holds
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -299,25 +312,25 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 3.139169931411743
+      Distance: 5.5
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
         Swap Stereo Eyes: false
         Value: false
       Focal Point:
-        X: 0
-        Y: 0
-        Z: 0
+        X: 0.4
+        Y: 0.0
+        Z: 0.8
       Focal Shape Fixed Size: true
       Focal Shape Size: 0.05000000074505806
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.13039790093898773
+      Pitch: 0.25
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz)
-      Yaw: 4.973587512969971
+      Yaw: 3.6
     Saved: ~
 Window Geometry:
   Displays:
