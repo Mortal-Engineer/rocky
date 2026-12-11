@@ -118,7 +118,7 @@ class TrajectoryNode(Node):
         self.rl,self.rldot,self.ll,self.lldot,self.rh,self.rhdot,self.lh,self.lhdot = np.zeros(8)
         self.lam = 20
         self.lam2 = 2
-        self.gamma = 0.001
+        self.gamma = 0.01
         self.gammas = 0.1
 
         self.qsteady = self.qc.copy()
@@ -291,7 +291,7 @@ class TrajectoryNode(Node):
 
         pd = self.P0.copy()
         vd = np.zeros(12)
-        up = np.array([0,  5, 0])
+        up = np.array([0,  0, -5])
 
         if self.t < T:
             (self.rh, rhdot) = goto(self.t, T, 0, 1) # 0-2, 2-4

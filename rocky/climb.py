@@ -192,7 +192,7 @@ class TrajectoryNode(Node):
         self.qsteady = self.qc.copy()
 
         self.e = np.zeros(24)
-
+    
         self.lam = 20
         self.lam2 = 2
         self.gamma = 0.1
@@ -334,7 +334,6 @@ class TrajectoryNode(Node):
                 xrsdot = xrdot[limbblock]
                 Jp_inv = Jpbar.T @ np.linalg.inv(Jpbar @ Jpbar.T + self.gamma ** 2 * np.eye(21))
                 qpdot_bar = Jp_inv @ xrpdot
-    
                 Np = (np.eye(36) - Jp_inv @ Jpbar)
                 JsNp = Jsbar @ Np
                 JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gammas ** 2 * np.eye(6))
@@ -351,7 +350,6 @@ class TrajectoryNode(Node):
                 faded = True
             
             qcdot_pelvis = qcdot_full[0:6]
-    
             self.ppw = self.ppw + self.dt * qcdot_pelvis[0:3]
             w = np.linalg.norm(qcdot_pelvis[3:6])
             if w > 0:
