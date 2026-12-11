@@ -192,7 +192,7 @@ class TrajectoryNode(Node):
         self.qsteady = self.qc.copy()
 
         self.e = np.zeros(24)
-    
+
         self.lam = 20
         self.lam2 = 2
         self.gamma = 0.1
@@ -332,11 +332,12 @@ class TrajectoryNode(Node):
                 xrdotsliced = np.delete(xrdot, limbblock, axis = 0)
                 xrpdot = np.concatenate((xrdotsliced, self.lam * e_level))
                 xrsdot = xrdot[limbblock]
-                Jp_inv = Jpbar.T @ np.linalg.inv(Jpbar @ Jpbar.T + self.gamma ** 2 * np.eye(21))
+                #Jp_inv = Jpbar.T @ np.linalg.inv(Jpbar @ Jpbar.T + self.gamma ** 2 * np.eye(21))
+                Jp_inv   = blended_pinv(Jpbar, self.gamma)
                 qpdot_bar = Jp_inv @ xrpdot
                 Np = (np.eye(36) - Jp_inv @ Jpbar)
                 JsNp = Jsbar @ Np
-                JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gammas ** 2 * np.eye(6))
+                JsNp_inv = blended_pinv(JsNp, self.gammas)
                 qsdot_bar = JsNp_inv @ (xrsdot - Jsbar @ qpdot_bar)
                 Nps       = Np @ (np.eye(36) - JsNp_inv @ JsNp)    # null space of primary + secondary
                 qtdot_bar = (Winv @ qdot_post) * free              # posture, in weighted coords
@@ -357,6 +358,8 @@ class TrajectoryNode(Node):
             self.qc = np.clip(self.qc + self.dt * qcdot, self.qmin, self.qmax)
     
             return self.qc, qcdot
+
+    
 
     def skew(self, omega):
         skew = np.array([[0, -omega[2], omega[1]],
@@ -473,6 +476,11 @@ def e_cap(e, emax):
     if n < 1e-9:
         return e
     return e * (emax * np.tanh(n / emax) / n)
+
+def blended_pinv(J, gamma):
+    U, s, Vt = np.linalg.svd(J, full_matrices=False)
+    s_dag = np.where(s >= gamma, 1.0 / np.maximum(s, gamma), s / gamma**2)
+    return Vt.T @ (s_dag[:, None] * U.T)
 
 #
 #  Main Code
