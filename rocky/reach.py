@@ -81,6 +81,10 @@ class TrajectoryNode(Node):
         self.rfootindex = list(range(6, 12))
         self.lhandindex = list(range(12, 15)) + list(range(16, 23))
         self.rhandindex = list(range(12, 15)) + list(range(23, 30))
+        self.rhandtaskv = list(range(18, 21))
+        self.lhandtaskv = list(range(12, 15))
+        self.rlegtaskv  = list(range(6, 9))
+        self.llegtaskv  = list(range(0, 3))
  
         # Set up the kinematic chain object.
         self.rfoot = KinematicChain(self, 'pelvis', 'r_foot', np.array(self.atlasnames)[self.rfootindex])
@@ -101,6 +105,7 @@ class TrajectoryNode(Node):
         self.NRarm = 7
 
         self.qc = np.zeros(30)
+        self.vblend = 0.05
 
         # start at non singular position
         self.qc[[3, 9]] = 0.3
@@ -112,7 +117,12 @@ class TrajectoryNode(Node):
 
         self.rl,self.rldot,self.ll,self.lldot,self.rh,self.rhdot,self.lh,self.lhdot = np.zeros(8)
         self.lam = 20
-        self.gamma = 0.2
+        self.lam2 = 2
+        self.gamma = 0.001
+        self.gammas = 0.1
+
+        self.qsteady = self.qc.copy()
+        self.margin = np.minimum(0.20, 0.25 * (self.qmax - self.qmin))
 
         # Define the matching initial joint/task positions.
         self.Jblank = np.zeros((3, self.NLleg + self.NRleg + self.NTorso + self.NLarm + self.NRarm))
@@ -153,11 +163,15 @@ class TrajectoryNode(Node):
         self.timer.destroy()
         self.destroy_node()
 
-    def ikin_handler(self, pd, Rd, xddot):        
+    def ikin_handler(self, pd, Rd, xddot, limb):        
         (pos_cur, rot_cur, full_jac) = self.fkin()
 
+        limbrot = [x + 3 for x in limb]
+        limbblock = limb.copy()
+        limbblock.extend(limbrot)
+
+
         J_pelvis = np.hstack((np.eye(6), np.zeros((6, 30))))
-        full_jac = np.vstack((full_jac))
 
         ev_lf = ep(pd[0:3],  pos_cur[0:3])
         ew_lf = eR(Rd[0:3],  rot_cur[0:3])
@@ -172,34 +186,42 @@ class TrajectoryNode(Node):
 
         
         free = np.ones(36)
+        faded = False   
         e_level = eR(self.Rp0, self.Rpw)
 
+        Winv      = np.diag(1.0 / np.diag(self.W))
+        qdot_post = np.concatenate((np.zeros(6), self.lam2 * (self.qsteady - self.qc)))
+        
         while True:
             Jbar = (full_jac @ self.W) * free
-            Jpbar = np.vstack((Jbar[:18], J_pelvis[3:6] @ self.W))
-            Jsbar = Jbar[18:21]
-            e_capped = self.e
-            e_capped[18:21] = e_cap(self.e[18:21], 0.02)
-
+            slicedJbar = np.delete(Jbar, limbblock, axis=0)
+            Jpbar = np.vstack((slicedJbar, J_pelvis[3:6] @ self.W))
+            Jsbar = Jbar[limbblock]
+            e_capped = self.e.copy()
+            for i in range(0, 24, 6):
+                e_capped[i:i+3]   = e_cap(self.e[i:i+3],   0.05)   # position (m)
+                e_capped[i+3:i+6] = e_cap(self.e[i+3:i+6], 0.05)   # orientation (rad)
             xrdot = xddot + self.lam * e_capped
-            xrpdot = np.concatenate((xrdot[:18], self.lam * e_level))
-            xrsdot = xrdot[18:21]
+            xrdotsliced = np.delete(xrdot, limbblock, axis = 0)
+            xrpdot = np.concatenate((xrdotsliced, self.lam * e_level))
+            xrsdot = xrdot[limbblock]
             Jp_inv = Jpbar.T @ np.linalg.inv(Jpbar @ Jpbar.T + self.gamma ** 2 * np.eye(21))
             qpdot_bar = Jp_inv @ xrpdot
 
             Np = (np.eye(36) - Jp_inv @ Jpbar)
             JsNp = Jsbar @ Np
-            JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gamma ** 2 * np.eye(3))
+            JsNp_inv = JsNp.T @ np.linalg.inv(JsNp @ JsNp.T + self.gammas ** 2 * np.eye(6))
             qsdot_bar = JsNp_inv @ (xrsdot - Jsbar @ qpdot_bar)
-            qdot_bar = qpdot_bar + Np @ qsdot_bar
-            qcdot_full = self.W @ qdot_bar
+            Nps       = Np @ (np.eye(36) - JsNp_inv @ JsNp)    # null space of primary + secondary
+            qtdot_bar = (Winv @ qdot_post) * free              # posture, in weighted coords
+            qdot_bar  = qpdot_bar + Np @ qsdot_bar + Nps @ qtdot_bar
+            qcdot_full = self.W @ (free *  qdot_bar)
 
             qcdot = qcdot_full[6:]
-            qnext = self.qc + self.dt * qcdot
-            over = (free[6:] == 1) & ((qnext > self.qmax) | (qnext < self.qmin))
-            if not over.any():
-                break
-            free[6:][over] = 0
+            if faded:                                          # CHANGED: replaces the
+                break                                          #   qnext / over / locking
+            free[6:] = self.limit_fade(qcdot)                  #   block
+            faded = True
         
         qcdot_pelvis = qcdot_full[0:6]
 
@@ -237,6 +259,15 @@ class TrajectoryNode(Node):
 
         return pcw, Rcw, J
 
+    def limit_fade(self, qdot):
+        def ramp(d):
+            x = np.clip(d / self.margin, 0.0, 1.0)
+            return x * x * (3.0 - 2.0 * x)
+        h_up = ramp(self.qmax - self.qc)    # weight if heading toward upper limit
+        h_lo = ramp(self.qc - self.qmin)    # weight if heading toward lower limit
+        s = 0.5 * (1.0 + np.tanh(qdot / self.vblend))   # ~1 heading up, ~0 heading down
+        return s * h_up + (1.0 - s) * h_lo
+
     def fkin(self):
         (p_lf, R_lf, J_lf) = self.fkin_chain(self.lfoot, self.lfootindex)
         (p_rf, R_rf, J_rf) = self.fkin_chain(self.rfoot, self.rfootindex)
@@ -260,7 +291,7 @@ class TrajectoryNode(Node):
 
         pd = self.P0.copy()
         vd = np.zeros(12)
-        up = np.array([0, 0 ,-5])
+        up = np.array([0,  5, 0])
 
         if self.t < T:
             (self.rh, rhdot) = goto(self.t, T, 0, 1) # 0-2, 2-4
@@ -276,7 +307,7 @@ class TrajectoryNode(Node):
 
 
         xddot = np.concatenate([np.concatenate((vd[i:i+3], wd[i:i+3])) for i in range(0,12,3)])
-        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot)
+        (qct, qcdott) = self.ikin_handler(pd, Rd, xddot, self.rhandtaskv)
 
         qc= qct[0:30]
         qcdot = qcdott[0:30]

@@ -195,7 +195,7 @@ class TrajectoryNode(Node):
 
         self.lam = 20
         self.lam2 = 2
-        self.gamma = 0.01
+        self.gamma = 0.1
         self.gammas = 0.1       # secondary (swing limb) damping: graceful when out of reach
 
         # Define the matching initial joint/task positions.
